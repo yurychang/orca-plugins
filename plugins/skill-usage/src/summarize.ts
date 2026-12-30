@@ -59,7 +59,7 @@ export function summarizeSessions(cache: ScanCache, titles: Titles): SessionUsag
     .sort((a, b) => b.lastAt - a.lastAt)
 }
 
-/** 跨 session 統計。複製到多個 session 的同一次使用只算一次。 */
+/** 跨 session 統計，每個 agent 分開計算。複製到多個 session 的同一次使用只算一次。 */
 export function summarizeSkills(cache: ScanCache): SkillStat[] {
   // fork 複製的紀錄帶的是複製當下的時間，最早的那筆才是實際使用時間。
   const firstAt = new Map<string, number>()
@@ -75,21 +75,21 @@ export function summarizeSkills(cache: ScanCache): SkillStat[] {
   for (const { agent, record } of cache.values()) {
     if (record.ignored) continue
     for (const { id, skill, trigger } of record.events) {
-      let stat = stats.get(skill)
+      const statKey = `${agent}:${skill}`
+      let stat = stats.get(statKey)
       if (!stat) {
         stat = {
           skill,
+          agent,
           confirmed: 0,
           inferred: 0,
           sessions: 0,
-          agents: [],
           lastAt: 0,
           sessionKeys: new Set()
         }
-        stats.set(skill, stat)
+        stats.set(statKey, stat)
       }
       stat.sessionKeys.add(sessionKey(agent, record.sessionId))
-      if (!stat.agents.includes(agent)) stat.agents.push(agent)
       const eventKey = `${agent}:${id}`
       stat.lastAt = Math.max(stat.lastAt, firstAt.get(eventKey)!)
       if (seen.has(eventKey)) continue

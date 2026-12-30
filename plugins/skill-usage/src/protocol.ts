@@ -26,13 +26,14 @@ export type CurrentSession = {
   uses: SkillUse[]
 }
 
+/** 一個 skill 在一種 agent 的統計。session 與次數都不跨 agent 重疊，面板可直接相加。 */
 export type SkillStat = {
   skill: string
+  agent: AgentKind
   /** 有明確紀錄的次數 (manual + auto)。 */
   confirmed: number
   inferred: number
   sessions: number
-  agents: AgentKind[]
   lastAt: number
 }
 

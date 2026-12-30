@@ -1,9 +1,11 @@
 import {
   atom,
+  type Atom,
   Badge,
   Callout,
   Collapsible,
   EmptyState,
+  Grid,
   Heading,
   IconButton,
   Input,
@@ -17,6 +19,7 @@ import {
   set,
   Skeleton,
   Stack,
+  Switch,
   Tab,
   Table,
   Tabs,
@@ -26,7 +29,8 @@ import {
   type PanelContext,
   type TableSort
 } from 'orca'
-import type { AgentKind, SkillStat, SkillUse, Trigger, UsageSnapshot } from './protocol'
+import type { AgentKind, SessionUsage, SkillUse, Trigger, UsageSnapshot } from './protocol'
+import { filterSessions, filterStats, skillLabel, titleOf, type SessionSort } from './query'
 
 const PAGE = 30
 /** agent 狀態常連續變化，合併成一次更新。 */
@@ -38,20 +42,57 @@ const AGENT_LABEL: Record<AgentKind, string> = { claude: 'Claude', codex: 'Codex
 const agentLabel = (agent: string) =>
   agent === 'antigravity' ? AGENT_LABEL.agy : (AGENT_LABEL[agent as AgentKind] ?? agent)
 
-/** `plugin:skill` 改寫成 `skill (plugin)`，窄欄位截斷時仍看得到 skill 名稱。 */
-const skillLabel = (skill: string) => skill.replace(/^([^:]+):(.+)$/, '$2 ($1)')
-const titleOf = (session: { title: string | null; sessionId: string | null }) =>
-  session.title ?? (session.sessionId ? `未命名 (${session.sessionId.slice(0, 8)})` : '未命名')
+const AGENT_OPTIONS = [
+  { value: 'all', label: '所有 agent' },
+  ...Object.entries(AGENT_LABEL).map(([value, label]) => ({ value, label }))
+]
+const TRIGGER_OPTIONS = [
+  { value: 'all', label: '所有觸發' },
+  ...Object.entries(TRIGGER_LABEL).map(([value, label]) => ({ value, label }))
+]
+const SESSION_SORT_OPTIONS: { value: SessionSort; label: string }[] = [
+  { value: 'lastAt', label: '最近使用' },
+  { value: 'skills', label: 'skill 最多' },
+  { value: 'title', label: '標題' }
+]
+const STAT_SORT_OPTIONS = [
+  { value: 'confirmed', label: '次數' },
+  { value: 'inferred', label: '推測次數' },
+  { value: 'sessions', label: '對話數' },
+  { value: 'lastAt', label: '最近使用' },
+  { value: 'skill', label: '名稱' }
+]
 
 const snapshot = atom<UsageSnapshot | null>(null)
 const progress = atom<{ done: number; total: number } | null>(null)
 const scanning = atom(false)
 const failure = atom<string | null>(null)
-const query = atom('')
-const agentFilter = atom('all')
 const shown = atom(PAGE)
+const sessionQuery = atom('')
+const sessionAgent = atom('all')
+const sessionTrigger = atom('all')
+const sessionSort = atom<SessionSort>('sessionSort', 'lastAt', { persist: 'plugin' })
+const statQuery = atom('')
+const statAgent = atom('all')
+const hideInferred = atom('hideInferred', false, { persist: 'plugin' })
 const tab = atom('tab', 'sessions', { persist: 'plugin' })
-const sort = atom<TableSort>({ column: 'confirmed', direction: 'desc' })
+const statSort = atom<TableSort>(
+  'statSort',
+  { column: 'confirmed', direction: 'desc' },
+  { persist: 'plugin' }
+)
+
+/** 改變條件後從第一頁看起。 */
+function setFilter<T>(filter: Atom<T>, value: T): void {
+  set(filter, value)
+  set(shown, PAGE)
+}
+
+function filterSessionsBy(skill: string, agent: string): void {
+  setFilter(sessionQuery, skill)
+  set(sessionAgent, agent)
+  set(sessionTrigger, 'all')
+}
 
 async function refresh(): Promise<void> {
   if (read(scanning)) return
@@ -145,115 +186,173 @@ function Current({ data }: { data: UsageSnapshot }) {
   )
 }
 
-function History({ data }: { data: UsageSnapshot }) {
-  const text = read(query).trim().toLowerCase()
-  const agent = read(agentFilter)
-  const matches = data.sessions.filter(
-    (session) =>
-      (agent === 'all' || session.agent === agent) &&
-      (text === '' ||
-        [titleOf(session), session.project ?? '', ...session.uses.map((use) => use.skill)].some(
-          (value) => value.toLowerCase().includes(text)
-        ))
+function SessionItem({ session }: { session: SessionUsage }) {
+  return (
+    <Collapsible
+      title={titleOf(session)}
+      description={[
+        agentLabel(session.agent),
+        session.project,
+        `${new Set(session.uses.map((use) => use.skill)).size} 個 skill`
+      ]
+        .filter(Boolean)
+        .join(' · ')}
+    >
+      <Stack gap="xs">
+        <Text muted size="xs">
+          最後使用 skill: <RelativeTime at={session.lastAt} />
+        </Text>
+        <Uses label={`${titleOf(session)} 使用的 skill`} uses={session.uses} />
+      </Stack>
+    </Collapsible>
   )
+}
+
+function Sessions({ data }: { data: UsageSnapshot }) {
+  const query = read(sessionQuery)
+  const agent = read(sessionAgent)
+  const trigger = read(sessionTrigger)
+  const sort = read(sessionSort)
+  const filtering = query.trim() !== '' || agent !== 'all' || trigger !== 'all'
+  const matches = filterSessions(data.sessions, { query, agent, trigger, sort })
   const visible = matches.slice(0, read(shown))
   return (
-    <Stack gap="sm">
-      <Heading level={3}>歷史 session</Heading>
-      <Input
-        label="搜尋"
-        labelHidden
-        type="search"
-        placeholder="搜尋 skill、標題或專案"
-        onChange={(value) => {
-          set(query, value)
-          set(shown, PAGE)
-        }}
-      />
-      <Select
-        label="Agent"
-        labelHidden
-        value={agent}
-        options={[
-          { value: 'all', label: '所有 agent' },
-          ...Object.entries(AGENT_LABEL).map(([value, label]) => ({ value, label }))
-        ]}
-        onChange={(value) => {
-          set(agentFilter, value)
-          set(shown, PAGE)
-        }}
-      />
-      {visible.length === 0 && (
-        <EmptyState icon="search" title="沒有符合的 session" description="換個關鍵字或 agent 試試" />
-      )}
-      {visible.map((session) => (
-        <Collapsible
-          key={`${session.agent}:${session.sessionId}`}
-          title={titleOf(session)}
-          description={[
-            agentLabel(session.agent),
-            session.project,
-            `${new Set(session.uses.map((use) => use.skill)).size} 個 skill`
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        >
-          <Stack gap="xs">
-            <Text muted size="xs">
-              最後使用 skill: <RelativeTime at={session.lastAt} />
-            </Text>
-            <Uses label={`${titleOf(session)} 使用的 skill`} uses={session.uses} />
-          </Stack>
-        </Collapsible>
-      ))}
-      {matches.length > visible.length && (
-        <Button variant="outline" onPress={() => update(shown, (count) => count + PAGE)}>
-          顯示更多 (還有 {matches.length - visible.length} 個)
-        </Button>
-      )}
-      {data.sessionTotal > data.sessions.length && (
-        <Text muted size="xs">
-          共 {data.sessionTotal} 個 session，這裡只列最近 {data.sessions.length} 個。統計包含全部。
-        </Text>
-      )}
+    <Stack gap="md">
+      <Stack gap="xs">
+        <Input
+          label="搜尋 session"
+          labelHidden
+          type="search"
+          placeholder="搜尋 skill、標題或專案"
+          value={query}
+          onChange={(value) => setFilter(sessionQuery, value)}
+        />
+        <Grid columns={2} gap="xs">
+          <Select
+            label="Agent"
+            labelHidden
+            value={agent}
+            options={AGENT_OPTIONS}
+            onChange={(value) => setFilter(sessionAgent, value)}
+          />
+          <Select
+            label="觸發方式"
+            labelHidden
+            value={trigger}
+            options={TRIGGER_OPTIONS}
+            onChange={(value) => setFilter(sessionTrigger, value)}
+          />
+        </Grid>
+      </Stack>
+      {/* 篩選時只留結果，不必捲過目前工作區。 */}
+      {!filtering && <Current data={data} />}
+      <Stack gap="sm">
+        <Row justify="between">
+          <Heading level={3}>{filtering ? `符合的 session (${matches.length})` : '歷史 session'}</Heading>
+          {filtering && (
+            <Button variant="ghost" size="xs" onPress={() => filterSessionsBy('', 'all')}>
+              清除篩選
+            </Button>
+          )}
+        </Row>
+        <Select
+          label="排序"
+          value={sort}
+          options={SESSION_SORT_OPTIONS}
+          onChange={(value) => setFilter(sessionSort, value as SessionSort)}
+        />
+        {visible.length === 0 && (
+          <EmptyState icon="search" title="沒有符合的 session" description="換個關鍵字或篩選條件試試" />
+        )}
+        {visible.map((session) => (
+          <SessionItem key={`${session.agent}:${session.sessionId}`} session={session} />
+        ))}
+        {matches.length > visible.length && (
+          <Button variant="outline" onPress={() => update(shown, (count) => count + PAGE)}>
+            顯示更多 (還有 {matches.length - visible.length} 個)
+          </Button>
+        )}
+        {data.sessionTotal > data.sessions.length && (
+          <Text muted size="xs">
+            共 {data.sessionTotal} 個 session，這裡只列最近 {data.sessions.length} 個。統計包含全部。
+          </Text>
+        )}
+      </Stack>
     </Stack>
   )
 }
 
-function compareStats(a: SkillStat, b: SkillStat, column: string): number {
-  if (column === 'skill') return skillLabel(a.skill).localeCompare(skillLabel(b.skill))
-  const key = column as 'confirmed' | 'inferred' | 'sessions' | 'lastAt'
-  return a[key] - b[key] || a.lastAt - b.lastAt
-}
-
 function Stats({ data }: { data: UsageSnapshot }) {
-  const { column, direction } = read(sort)
-  const sign = direction === 'asc' ? 1 : -1
-  const rows = [...data.stats].sort((a, b) => sign * compareStats(a, b, column))
+  const query = read(statQuery)
+  const agent = read(statAgent)
+  const sort = read(statSort)
+  const rows = filterStats(data.stats, { query, agent, confirmedOnly: read(hideInferred), sort })
+  // 面板窄時只留一欄次要資訊，但排序依據一定要看得到。
+  const secondary = sort.column === 'skill' || sort.column === 'confirmed' ? 'inferred' : sort.column
+  const hideBelow = (key: string) => (key === secondary ? {} : { hideBelow: 'sm' as const })
   return (
     <Stack gap="sm">
+      <Stack gap="xs">
+        <Input
+          label="搜尋 skill"
+          labelHidden
+          type="search"
+          placeholder="搜尋 skill"
+          value={query}
+          onChange={(value) => set(statQuery, value)}
+        />
+        <Grid columns={2} gap="xs">
+          <Select
+            label="Agent"
+            value={agent}
+            options={AGENT_OPTIONS}
+            onChange={(value) => set(statAgent, value)}
+          />
+          <Select
+            label="排序"
+            value={sort.column}
+            options={STAT_SORT_OPTIONS}
+            onChange={(column) =>
+              set(statSort, { column, direction: column === 'skill' ? 'asc' : 'desc' })
+            }
+          />
+        </Grid>
+        <Switch
+          label="隱藏只有推測紀錄的 skill"
+          checked={read(hideInferred)}
+          onChange={(value) => set(hideInferred, value)}
+        />
+      </Stack>
+      <Text muted size="xs">
+        {rows.length} 個 skill，按兩下可列出用過它的 session
+      </Text>
       <Table
         label="Skill 統計"
         maxHeight="none"
-        sort={read(sort)}
-        onSortChange={(next) => set(sort, next)}
+        emptyText="沒有符合的 skill"
+        sort={sort}
+        onSortChange={(next) => set(statSort, next)}
+        onRowAction={({ key }) => {
+          filterSessionsBy(key, agent)
+          set(tab, 'sessions')
+        }}
         columns={[
           { key: 'skill', label: 'Skill', minWidth: 'sm', sortable: true },
           { key: 'confirmed', label: '次數', width: 'xs', align: 'end', sortable: true },
-          { key: 'inferred', label: '推測', width: 'xs', align: 'end', sortable: true },
-          { key: 'sessions', label: '對話', width: 'xs', align: 'end', sortable: true, hideBelow: 'sm' },
+          { key: 'inferred', label: '推測', width: 'xs', align: 'end', sortable: true, ...hideBelow('inferred') },
+          { key: 'sessions', label: '對話', width: 'xs', align: 'end', sortable: true, ...hideBelow('sessions') },
           { key: 'agents', label: 'Agent', width: 'sm', hideBelow: 'md' },
-          { key: 'lastAt', label: '最後使用', width: 'sm', align: 'end', sortable: true, hideBelow: 'sm' }
+          { key: 'lastAt', label: '最後使用', width: 'sm', align: 'end', sortable: true, ...hideBelow('lastAt') }
         ]}
-        rows={rows.map((stat) => ({
-          key: stat.skill,
+        rows={rows.map((row) => ({
+          key: row.skill,
           cells: {
-            skill: skillLabel(stat.skill),
-            confirmed: stat.confirmed,
-            inferred: stat.inferred,
-            sessions: stat.sessions,
-            agents: stat.agents.map(agentLabel).join(', '),
-            lastAt: { type: 'relative', at: stat.lastAt, format: 'short' }
+            skill: skillLabel(row.skill),
+            confirmed: row.confirmed,
+            inferred: row.inferred,
+            sessions: row.sessions,
+            agents: row.agents.map(agentLabel).join(', '),
+            lastAt: { type: 'relative', at: row.lastAt, format: 'short' }
           }
         }))}
       />
@@ -268,18 +367,18 @@ function Content({ data }: { data: UsageSnapshot }) {
   return (
     <Tabs label="檢視" value={read(tab)} onChange={(value) => set(tab, value)}>
       <Tab value="sessions" label="Session">
-        <Stack gap="lg">
-          <Current data={data} />
-          {data.sessionTotal > 0 ? (
-            <History data={data} />
-          ) : (
+        {data.sessionTotal > 0 ? (
+          <Sessions data={data} />
+        ) : (
+          <Stack gap="lg">
+            <Current data={data} />
             <EmptyState
               icon="bar-chart-3"
               title="還沒有 skill 紀錄"
               description="在 Claude Code、Codex 或 agy 用過 skill 後會出現在這裡"
             />
-          )}
-        </Stack>
+          </Stack>
+        )}
       </Tab>
       <Tab value="stats" label="統計">
         <Stats data={data} />

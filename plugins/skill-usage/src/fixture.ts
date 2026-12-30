@@ -46,8 +46,10 @@ export const FILLED: UsageSnapshot = {
   ],
   sessionTotal: 2,
   stats: [
-    { skill: 'tdd', confirmed: 0, inferred: 3, sessions: 1, agents: ['codex'], lastAt: now - 50 * HOUR },
-    { skill: 'grilling', confirmed: 1, inferred: 0, sessions: 1, agents: ['claude'], lastAt: now - HOUR }
+    { skill: 'tdd', agent: 'agy', confirmed: 1, inferred: 1, sessions: 1, lastAt: now - 90 * HOUR },
+    { skill: 'ui', agent: 'codex', confirmed: 0, inferred: 9, sessions: 4, lastAt: now - 70 * HOUR },
+    { skill: 'tdd', agent: 'codex', confirmed: 0, inferred: 3, sessions: 1, lastAt: now - 50 * HOUR },
+    { skill: 'x:grilling', agent: 'claude', confirmed: 3, inferred: 0, sessions: 1, lastAt: now - HOUR }
   ],
   failedFiles: 0
 }
