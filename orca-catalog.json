@@ -1,0 +1,41 @@
+{
+  "catalogVersion": 2,
+  "name": "yurychang Orca Plugins",
+  "owner": "yurychang",
+  "plugins": [
+    {
+      "id": "yurychang.skill-usage",
+      "source": {
+        "kind": "git",
+        "url": "https://github.com/yurychang/orca-plugins.git",
+        "ref": "main",
+        "path": "plugins/skill-usage"
+      },
+      "description": "查看 Claude Code、Codex、agy 的每個 session 用過哪些 skill，以及跨 session 統計。只讀本機紀錄檔，不連網。",
+      "categories": [
+        "productivity"
+      ],
+      "releases": [
+        {
+          "version": "0.1.0",
+          "commit": "11ff29282cf09ad5c7576f3ea1f62c25bef77f29",
+          "contentHash": "f378869ec4bb046bf5da30e2b3c18acbd8e81b0d5ded97190e50b5c6f5d61636",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.248",
+          "name": "Skill 使用紀錄",
+          "contributes": [
+            {
+              "kind": "panels",
+              "name": "Skill 使用紀錄"
+            }
+          ],
+          "capabilities": [
+            "storage:own",
+            "agent:read",
+            "workspace:read"
+          ]
+        }
+      ]
+    }
+  ]
+}
