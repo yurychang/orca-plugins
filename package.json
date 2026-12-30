@@ -1,0 +1,10 @@
+{
+  "name": "orca-plugins",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "validate": "node scripts/each-plugin.mjs validate",
+    "test": "node scripts/each-plugin.mjs test",
+    "check": "node scripts/each-plugin.mjs check"
+  }
+}

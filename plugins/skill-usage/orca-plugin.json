@@ -1,0 +1,29 @@
+{
+  "manifestVersion": 2,
+  "id": "skill-usage",
+  "name": "Skill 使用紀錄",
+  "version": "0.1.0",
+  "description": "查看 Claude Code、Codex、agy 的每個 session 用過哪些 skill，以及跨 session 統計。只讀本機紀錄檔，不連網。",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "skill-usage",
+        "title": "Skill 使用紀錄",
+        "icon": "bar-chart-3",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ]
+  },
+  "capabilities": [
+    { "kind": "storage:own" },
+    { "kind": "agent:read" },
+    { "kind": "workspace:read" }
+  ]
+}
